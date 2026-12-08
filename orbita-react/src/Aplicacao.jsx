@@ -1,0 +1,158 @@
+import React, { useState, useEffect, useRef } from "react";
+import Cabecalho from "./componentes/Cabecalho.jsx";
+import Vitrine from "./componentes/Vitrine.jsx";
+import Carrinho from "./componentes/Carrinho.jsx";
+import DetalheProduto from "./componentes/DetalheProduto.jsx";
+import Finalizacao from "./componentes/Finalizacao.jsx";
+import {
+  listarProdutos,
+  listarCategorias,
+  buscarProduto,
+} from "./servicos/api.js";
+import { adicionarItem, alterarQuantidade } from "./servicos/carrinho.js";
+export default function Aplicacao() {
+  const [produtos, definirProdutos] = useState([]);
+  const [categorias, definirCategorias] = useState([]);
+  const [carregando, definirCarregando] = useState(true);
+  const [erro, definirErro] = useState("");
+  const [itens, definirItens] = useState([]);
+  const [tela, definirTela] = useState(null);
+  const [produto, definirProduto] = useState(null);
+  const [mensagem, definirMensagem] = useState("");
+  const [recarga, definirRecarga] = useState(0);
+  const dialogo = useRef(null);
+  const ultimoFoco = useRef(null);
+  useEffect(() => {
+    const controle = new AbortController();
+    definirCarregando(true);
+    definirErro("");
+    Promise.all([listarProdutos(controle.signal), listarCategorias()])
+      .then(([listaProdutos, listaCategorias]) => {
+        definirProdutos(listaProdutos);
+        definirCategorias(listaCategorias);
+      })
+      .catch((falha) => {
+        if (falha.name !== "AbortError") definirErro(falha.message);
+      })
+      .finally(() => {
+        if (!controle.signal.aborted) definirCarregando(false);
+      });
+    return () => controle.abort();
+  }, [recarga]);
+  useEffect(() => {
+    if (tela && !dialogo.current.open) {
+      ultimoFoco.current = document.activeElement;
+      dialogo.current.showModal();
+    } else if (!tela && dialogo.current.open) {
+      dialogo.current.close();
+      ultimoFoco.current?.focus();
+    }
+  }, [tela]);
+  function adicionar(produto) {
+    try {
+      definirItens(adicionarItem(itens, produto));
+      definirMensagem(`${produto.nome} adicionado à sacola.`);
+    } catch (falha) {
+      definirMensagem(falha.message);
+    }
+  }
+  function alterar(identificador, quantidade) {
+    try {
+      definirItens(alterarQuantidade(itens, identificador, quantidade));
+    } catch (falha) {
+      definirMensagem(falha.message);
+    }
+  }
+  async function detalhar(identificador) {
+    try {
+      definirProduto(await buscarProduto(identificador));
+      definirTela("detalhe");
+    } catch (falha) {
+      definirMensagem(falha.message);
+    }
+  }
+  function concluir() {
+    definirItens([]);
+    definirRecarga((valor) => valor + 1);
+  }
+  return (
+    <>
+      <a className="pular" href="#conteudo">
+        Pular para o conteúdo
+      </a>
+      <Cabecalho
+        quantidade={itens.reduce((soma, item) => soma + item.quantidade, 0)}
+        aoAbrirCarrinho={() => definirTela("carrinho")}
+      />
+      <main id="conteudo">
+        <div className="modo">
+          BLOOP • LOJA VIRTUAL
+          <span>Um oceano de fofura, desenvolvido com React + PHP + MySQL.</span>
+        </div>
+        <Vitrine
+          produtos={produtos}
+          categorias={categorias}
+          carregando={carregando}
+          erro={erro}
+          aoRecarregar={() => definirRecarga((valor) => valor + 1)}
+          aoAdicionar={adicionar}
+          aoDetalhar={detalhar}
+        />
+
+      </main>
+      <footer>
+        <a className="marca" href="/">◌ bloop</a>
+        <p>A little ocean of happiness.<br />Projeto acadêmico • React, PHP e MySQL.<br />Produtos e valores fictícios para fins de aprendizagem.</p>
+        <a href="#conteudo">Voltar ao topo ↑</a>
+      </footer>
+      <div className="mensagem" role="status">
+        {mensagem && (
+          <>
+            <span>{mensagem}</span>
+            <button
+              onClick={() => definirMensagem("")}
+              aria-label="Dispensar mensagem"
+            >
+              ×
+            </button>
+          </>
+        )}
+      </div>
+      <dialog
+        ref={dialogo}
+        aria-labelledby="titulo-dialogo"
+        onCancel={() => definirTela(null)}
+        onClose={() => {
+          definirTela(null);
+          ultimoFoco.current?.focus();
+        }}
+      >
+        <div className="conteudo-dialogo" key={tela}>
+          {tela === "carrinho" && (
+            <Carrinho
+              itens={itens}
+              aoAlterar={alterar}
+              aoAvancar={() => definirTela("finalizacao")}
+              aoFechar={() => definirTela(null)}
+            />
+          )}{" "}
+          {tela === "detalhe" && produto && (
+            <DetalheProduto
+              produto={produto}
+              aoAdicionar={adicionar}
+              aoFechar={() => definirTela(null)}
+            />
+          )}{" "}
+          {tela === "finalizacao" && (
+            <Finalizacao
+              itens={itens}
+              aoConcluir={concluir}
+              aoVoltar={() => definirTela("carrinho")}
+              aoFechar={() => definirTela(null)}
+            />
+          )}
+        </div>
+      </dialog>
+    </>
+  );
+}
